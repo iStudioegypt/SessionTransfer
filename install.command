@@ -1,0 +1,92 @@
+#!/bin/bash
+# Session Transfer — installer with auto-update from GitHub (iStudio Egypt)
+# First time: right-click → Open.
+REPO="iStudioegypt/SessionTransfer"
+DEST="$HOME/Library/Application Support/SessionTransfer"
+APP="$HOME/Applications/Session Transfer.app"
+
+echo "== Session Transfer installer =="
+
+# 1) Python 3 with Tk
+PY=""
+for c in /Library/Frameworks/Python.framework/Versions/Current/bin/python3 \
+         /Library/Frameworks/Python.framework/Versions/3.*/bin/python3 \
+         /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+  if [ -x "$c" ] && "$c" -c "import tkinter" >/dev/null 2>&1; then PY="$c"; break; fi
+done
+if [ -z "$PY" ]; then
+  echo "❌ Python 3 not found. Install it from https://www.python.org/downloads/macos/ then run this again."
+  read -n 1 -s -r -p "Press any key to close…"; exit 1
+fi
+echo "Python: $PY"
+mkdir -p "$DEST"
+
+# 2) the launcher: checks GitHub for a newer version, then starts the app
+cat > "$DEST/launch.sh" <<LAUNCH
+#!/bin/bash
+REPO="$REPO"
+DEST="$DEST"
+PY="$PY"
+LOG="\$DEST/update.log"
+cd "\$DEST" || exit 1
+latest=\$(curl -fsS -m 6 -H "Accept: application/vnd.github.sha" \
+  "https://api.github.com/repos/\$REPO/commits/main" 2>/dev/null)
+current=\$(cat "\$DEST/.version" 2>/dev/null)
+if [ -n "\$latest" ] && [ "\${#latest}" -ge 40 ] && [ "\$latest" != "\$current" ]; then
+  echo "\$(date) updating \$current -> \$latest" >> "\$LOG"
+  tmp=\$(mktemp -d)
+  if curl -fsSL -m 60 "https://github.com/\$REPO/archive/\$latest.zip" -o "\$tmp/u.zip" \
+     && unzip -q "\$tmp/u.zip" -d "\$tmp" ; then
+    src=\$(find "\$tmp" -maxdepth 2 -name app.py -print -quit | xargs dirname)
+    if [ -n "\$src" ] && "\$PY" -m py_compile "\$src/app.py" "\$src/ptcore.py" 2>>"\$LOG"; then
+      if ! cmp -s "\$src/requirements.txt" "\$DEST/requirements.txt"; then
+        "\$PY" -m pip install --user --upgrade -r "\$src/requirements.txt" >>"\$LOG" 2>&1 \
+          || "\$PY" -m pip install --user --upgrade --break-system-packages -r "\$src/requirements.txt" >>"\$LOG" 2>&1
+      fi
+      cp "\$src"/*.py "\$src/requirements.txt" "\$DEST/" && echo "\$latest" > "\$DEST/.version"
+      echo "\$(date) updated OK" >> "\$LOG"
+    else
+      echo "\$(date) update skipped (download or code check failed)" >> "\$LOG"
+    fi
+  fi
+  rm -rf "\$tmp"
+fi
+exec "\$PY" "\$DEST/app.py"
+LAUNCH
+chmod +x "$DEST/launch.sh"
+
+# 3) first download (forces update) + library install
+rm -f "$DEST/.version" "$DEST/requirements.txt"
+echo "Downloading latest version from GitHub…"
+"$PY" -m pip install --user --upgrade "py-ptsl>=602" >/dev/null 2>&1 \
+  || "$PY" -m pip install --user --upgrade --break-system-packages "py-ptsl>=602" >/dev/null 2>&1
+# run only the update part: launch with a dummy python that exits
+PY_REAL="$PY"
+sed 's#^exec .*#exit 0#' "$DEST/launch.sh" > "$DEST/.update_only.sh"
+bash "$DEST/.update_only.sh"; rm -f "$DEST/.update_only.sh"
+if [ ! -f "$DEST/app.py" ]; then
+  echo "❌ Could not download from GitHub. Check the internet connection and try again."
+  read -n 1 -s -r -p "Press any key to close…"; exit 1
+fi
+echo "Version: $(cut -c1-7 "$DEST/.version")"
+
+# 4) clickable app
+mkdir -p "$APP/Contents/MacOS"
+cat > "$APP/Contents/Info.plist" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Session Transfer</string>
+<key>CFBundleIdentifier</key><string>eg.istudio.sessiontransfer</string>
+<key>CFBundleExecutable</key><string>run</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+PL
+printf '#!/bin/bash\nexec "%s"\n' "$DEST/launch.sh" > "$APP/Contents/MacOS/run"
+chmod +x "$APP/Contents/MacOS/run"
+xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+
+echo
+echo "✅ Installed. Open 'Session Transfer' from Applications in your home folder."
+echo "   It updates itself from GitHub every time it opens."
+read -n 1 -s -r -p "Press any key to close…"
