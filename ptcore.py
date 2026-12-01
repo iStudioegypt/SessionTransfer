@@ -481,17 +481,34 @@ class ProToolsBridge:
                 leftover.append(n)
                 continue
             fmt = "TF_" + (t.fmt or "None")
-            body = {"number_of_tracks": 1, "track_name": n,
-                    "track_type": ttype, "track_format": fmt}
-            if ttype not in ("TT_Vca", "TT_BasicFolder"):
-                body["track_timebase"] = "TTB_Samples"
-            try:
-                self.engine.client.run_command(pt.CId_CreateNewTracks, body)
-                if n not in [x.name for x in self.engine.track_list()]:
-                    raise RuntimeError("created with a different name")
+            base = {"number_of_tracks": 1, "track_name": n, "track_type": ttype}
+            # Pro Tools is picky per track kind (VCA/Master) about which
+            # fields it accepts — try a few shapes, most specific first.
+            shapes = [dict(base, track_format=fmt, track_timebase="TTB_Samples"),
+                      dict(base, track_format=fmt),
+                      dict(base, track_timebase="TTB_Samples"),
+                      dict(base),
+                      dict(base, track_format="TF_Mono", track_timebase="TTB_Samples")]
+            ok, err = False, None
+            before = {x.id for x in self.engine.track_list()}
+            for body in shapes:
+                try:
+                    self.engine.client.run_command(pt.CId_CreateNewTracks, body)
+                except Exception as e:
+                    err = e
+                    continue
+                made = [x for x in self.engine.track_list() if x.id not in before]
+                if any(x.name == n for x in made):
+                    ok = True
+                    break
+                if made:   # created but renamed by PT — remove and give up on it
+                    self._delete_tracks(made)
+                    err = RuntimeError("Pro Tools gave it another name")
+                    break
+            if ok:
                 self.log(f"Created empty track '{n}' ({t.kind} · {t.fmt or '-'})")
-            except Exception as e:
-                self.log(f"   couldn't create '{n}' empty ({str(e)[:70]}) — will import it")
+            else:
+                self.log(f"   couldn't create '{n}' empty ({str(err)[:90]}) — will import it")
                 leftover.append(n)
         return leftover
 
