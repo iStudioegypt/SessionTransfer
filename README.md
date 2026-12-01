@@ -9,7 +9,7 @@ macOS · Pro Tools 2023.3+ · Python 3 from python.org.
    ```
    bash <(curl -fsSL https://raw.githubusercontent.com/iStudioegypt/SessionTransfer/main/install.command)
    ```
-3. Open **Session Transfer** from `~/Applications` (you can move it to `/Applications`).
+3. Open **Session Transfer** from Applications (Finder opens it for you when install finishes).
 
 ## Updates
 Every time the app opens it checks this repo. Any change committed to `main`

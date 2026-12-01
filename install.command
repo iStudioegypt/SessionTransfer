@@ -3,7 +3,8 @@
 # First time: right-click → Open.
 REPO="iStudioegypt/SessionTransfer"
 DEST="$HOME/Library/Application Support/SessionTransfer"
-APP="$HOME/Applications/Session Transfer.app"
+if [ -w /Applications ]; then APP="/Applications/Session Transfer.app"; else APP="$HOME/Applications/Session Transfer.app"; fi
+rm -rf "$HOME/Applications/Session Transfer.app" 2>/dev/null
 
 echo "== Session Transfer installer =="
 
@@ -87,6 +88,7 @@ chmod +x "$APP/Contents/MacOS/run"
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
 
 echo
-echo "✅ Installed. Open 'Session Transfer' from Applications in your home folder."
+echo "✅ Installed: $APP"
+open -R "$APP" 2>/dev/null
 echo "   It updates itself from GitHub every time it opens."
 read -n 1 -s -r -p "Press any key to close…"
