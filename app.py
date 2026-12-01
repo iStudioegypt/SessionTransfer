@@ -230,9 +230,19 @@ class App(tk.Tk):
         # Analyzing closed the source, so open the target automatically
         # (if one is chosen) — no need to press "Load target".
         tgt = self.tgt_var.get().strip()
-        if tgt and os.path.abspath(tgt) != os.path.abspath(self.src_var.get().strip()):
-            self._log("Loading target automatically…")
-            self._run(lambda: self.bridge.load_target(tgt), lambda _: self._after_target())
+        if not tgt:
+            self._log("ℹ️ Choose a target session (step 2), then press Load target.")
+            return
+        if os.path.abspath(tgt) == os.path.abspath(self.src_var.get().strip()):
+            self._log("⚠️ Source and target are the same file — choose a different target.")
+            messagebox.showwarning("Session Transfer",
+                                   "Source and target are the same session:\n\n"
+                                   f"{os.path.basename(tgt)}\n\n"
+                                   "Choose the session WITH the plug-ins as Source (1) "
+                                   "and the other one as Target (2).")
+            return
+        self._log("Loading target automatically…")
+        self._run(lambda: self.bridge.load_target(tgt), lambda _: self._after_target())
 
     def _after_target(self):
         self.on_automatch()
