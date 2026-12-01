@@ -357,11 +357,17 @@ class ProToolsBridge:
                os.path.exists(os.path.join(folder, name))):
             name = f"{base}{i}"
             i += 1
+        new_path = os.path.join(folder, name + ".ptx")
+        # PTSL "Save Session As" asserts on some volumes/paths, so duplicate
+        # the session file on disk instead (same folder → same Audio Files,
+        # exactly like Duplicate in Finder), then open the copy.
         self.log(f"Saving target as '{name}'…")
-        with DialogWatcher(self.log):
-            self.engine.save_session_as(folder, name)
-            time.sleep(1.0)
-        self.target_path = os.path.join(folder, name + ".ptx")
+        self._close_open_session(save=True)   # keeps any edits; copy includes them
+        import shutil
+        shutil.copy2(self.target_path, new_path)
+        self._open(new_path)
+        self.target_path = new_path
+        self.target_tracks = self._read_tracks(with_plugins=True)
         self.log(f"Working on {name} (original target untouched).")
         return self.target_path
 
