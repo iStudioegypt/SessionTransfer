@@ -252,14 +252,42 @@ class ProToolsBridge:
         return PTSL_pb2
 
     # -- session helpers ----------------------------------------------------
+    def _safe_save(self) -> bool:
+        """Save the open session. PTSL save can hit a Pro Tools assertion
+        (ErrType 100, Sys_FileLocMacOS) on some volumes — then fall back to
+        pressing Cmd+S in Pro Tools."""
+        try:
+            self.engine.save_session()
+            return True
+        except Exception as e:
+            self.log(f"⚠️ PTSL save failed ({str(e)[:60]}…) — trying Cmd+S.")
+        try:
+            r = subprocess.run(["osascript", "-e",
+                                'tell application "Pro Tools" to activate\n'
+                                'delay 0.3\n'
+                                'tell application "System Events" to keystroke "s" using command down'],
+                               capture_output=True, text=True, timeout=10)
+            time.sleep(1.5)
+            if r.returncode == 0:
+                self.log("Saved with Cmd+S.")
+                return True
+        except Exception:
+            pass
+        self.log("⚠️ Could not save automatically — press Cmd+S in Pro Tools.")
+        return False
+
     def _close_open_session(self, save: bool):
         try:
-            if self.engine.session_name():
-                self.log(f"Closing current session (save={save})…")
-                self.engine.close_session(save_on_close=save)
-                time.sleep(0.5)
+            if not self.engine.session_name():
+                return
         except Exception:
-            pass  # no session open
+            return  # no session open
+        if save:
+            self._safe_save()
+        self.log("Closing current session…")
+        with DialogWatcher(self.log):
+            self.engine.close_session(save_on_close=False)
+            time.sleep(0.5)
 
     def _open(self, path: str):
         if not os.path.exists(path):
@@ -362,7 +390,7 @@ class ProToolsBridge:
         # the session file on disk instead (same folder → same Audio Files,
         # exactly like Duplicate in Finder), then open the copy.
         self.log(f"Saving target as '{name}'…")
-        self._close_open_session(save=True)   # keeps any edits; copy includes them
+        self._close_open_session(save=False)  # just opened — nothing to save
         import shutil
         shutil.copy2(self.target_path, new_path)
         self._open(new_path)
@@ -423,8 +451,7 @@ class ProToolsBridge:
                 except Exception as e:
                     self.log(f"⚠️ Rename back failed ({st.old} → {st.new}): {e}")
 
-        if opts.save_after:
-            self.engine.save_session()
+        if opts.save_after and self._safe_save():
             self.log("Session saved.")
         applied = sum(1 for v in mapping.values() if v != NEW_TRACK)
         missing = [n for n in plan.keep_new_names if n not in created_names]
