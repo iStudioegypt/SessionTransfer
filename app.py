@@ -17,7 +17,14 @@ DONT_IMPORT = "—"
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Session Transfer — Pro Tools")
+        ver = ""
+        try:
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".version")) as f:
+                ver = "  ·  v" + f.read().strip()[:7]
+        except Exception:
+            pass
+        self.title("Session Transfer — Pro Tools" + ver)
+        self.recent = []        # last log lines, shown with errors
         self.geometry("1100x760")
         self.minsize(900, 600)
 
@@ -159,8 +166,11 @@ class App(tk.Tk):
                 elif kind == "error":
                     self.busy = False
                     self.config(cursor="")
+                    steps = "\n".join(self.recent[-4:])
                     self._log(f"❌ {payload}")
-                    messagebox.showerror("Error", self._friendly(payload))
+                    messagebox.showerror(
+                        "Error", self._friendly(payload) +
+                        ("\n\nLast steps:\n" + steps if steps else ""))
         except queue.Empty:
             pass
         self.after(100, self._pump)
@@ -172,6 +182,7 @@ class App(tk.Tk):
         return s
 
     def _log(self, m):
+        self.recent = (self.recent + [m])[-20:]
         self.log.configure(state="normal")
         self.log.insert("end", m + "\n")
         self.log.see("end")
