@@ -341,6 +341,30 @@ class ProToolsBridge:
         self.log(f"Target: {len(self.target_tracks)} tracks.")
         return self.target_tracks
 
+    # -- step 2b: work on a copy named <target>_mix ----------------------
+    def save_target_as_mix(self) -> str:
+        """Save the open target as '<name>_mix' next to it (original stays
+        untouched) and continue on the copy. If the target already ends
+        with _mix it is used as is."""
+        folder = os.path.dirname(self.target_path)
+        stem = os.path.splitext(os.path.basename(self.target_path))[0]
+        if stem.lower().endswith("_mix"):
+            self.log(f"Target is already a _mix session: {stem}")
+            return self.target_path
+        base = stem + "_mix"
+        name, i = base, 2
+        while (os.path.exists(os.path.join(folder, name + ".ptx")) or
+               os.path.exists(os.path.join(folder, name))):
+            name = f"{base}{i}"
+            i += 1
+        self.log(f"Saving target as '{name}'…")
+        with DialogWatcher(self.log):
+            self.engine.save_session_as(folder, name)
+            time.sleep(1.0)
+        self.target_path = os.path.join(folder, name + ".ptx")
+        self.log(f"Working on {name} (original target untouched).")
+        return self.target_path
+
     # -- step 3 -------------------------------------------------------------
     def apply(self, mapping: Dict[str, str], opts: TransferOptions) -> str:
         if not self.source_path or not self.target_path:

@@ -89,10 +89,12 @@ class App(tk.Tk):
         opt.columnconfigure(1, weight=1)
 
         self.v_vol = tk.BooleanVar(value=False)
-        self.v_save = tk.BooleanVar(value=False)
+        self.v_save = tk.BooleanVar(value=True)
+        self.v_auto = tk.BooleanVar(value=True)
         row = ttk.Frame(opt)
         row.grid(row=1, column=0, columnspan=3, sticky="w", padx=6, pady=4)
-        for txt, var in [("Volume automation", self.v_vol),
+        for txt, var in [("Save target as …_mix & apply automatically", self.v_auto),
+                         ("Volume automation", self.v_vol),
                          ("Save target when done", self.v_save)]:
             ttk.Checkbutton(row, text=txt, variable=var).pack(side="left", padx=6)
         ttk.Label(row, text="Audio clips are never transferred — plug-ins & track settings only.",
@@ -146,6 +148,8 @@ class App(tk.Tk):
                 kind, payload = self.q.get_nowait()
                 if kind == "log":
                     self._log(payload)
+                elif kind == "target":
+                    self.tgt_var.set(payload)
                 elif kind == "done":
                     self.busy = False
                     self.config(cursor="")
@@ -206,7 +210,7 @@ class App(tk.Tk):
             return messagebox.showinfo("Session Transfer", "Choose a target session.")
         if os.path.abspath(p) == os.path.abspath(self.src_var.get().strip() or "-"):
             return messagebox.showwarning("Session Transfer", "Target must differ from source.")
-        self._run(lambda: self.bridge.load_target(p), lambda _: self.on_automatch())
+        self._run(lambda: self.bridge.load_target(p), lambda _: self._after_target())
 
     def _fill_source(self, tracks):
         self.selected = {t.name: True for t in tracks}
@@ -217,7 +221,13 @@ class App(tk.Tk):
         tgt = self.tgt_var.get().strip()
         if tgt and os.path.abspath(tgt) != os.path.abspath(self.src_var.get().strip()):
             self._log("Loading target automatically…")
-            self._run(lambda: self.bridge.load_target(tgt), lambda _: self.on_automatch())
+            self._run(lambda: self.bridge.load_target(tgt), lambda _: self._after_target())
+
+    def _after_target(self):
+        self.on_automatch()
+        if self.v_auto.get():
+            self._log("Auto: saving target as _mix and applying…")
+            self._start_apply()
 
     def _refresh(self):
         self.tree.delete(*self.tree.get_children())
@@ -297,16 +307,31 @@ class App(tk.Tk):
             txt += "Apply onto existing tracks:\n" + "\n".join(onto[:15]) + ("\n  …" if len(onto) > 15 else "") + "\n\n"
         if new:
             txt += "Add as new tracks:\n" + "\n".join(new[:15]) + ("\n  …" if len(new) > 15 else "") + "\n\n"
-        txt += "Tip: save a copy of the target first. Continue?"
+        if self.v_auto.get():
+            txt += "The target will be saved as …_mix first (original untouched). Continue?"
+        else:
+            txt += "Tip: save a copy of the target first. Continue?"
         if not messagebox.askokcancel("Apply", txt):
             return
+        self._start_apply()
+
+    def _start_apply(self):
+        mapping = {s: self.dest.get(s, NEW_TRACK) for s, on in self.selected.items() if on}
+        if not mapping:
+            return messagebox.showinfo("Session Transfer", "Select at least one track.")
+        auto = self.v_auto.get()
         opts = TransferOptions(
             track_data_preset=self.preset_var.get().strip(),
             import_volume_automation=self.v_vol.get(),
-            save_after=self.v_save.get(),
+            save_after=self.v_save.get() or auto,   # the _mix copy is always saved
         )
-        self._run(lambda: self.bridge.apply(mapping, opts),
-                  lambda msg: (self.on_automatch(), messagebox.showinfo("Session Transfer", msg)))
+
+        def work():
+            if auto:
+                new = self.bridge.save_target_as_mix()
+                self.q.put(("target", new))
+            return self.bridge.apply(mapping, opts)
+        self._run(work, lambda msg: (self.on_automatch(), messagebox.showinfo("Session Transfer", msg)))
 
 
 if __name__ == "__main__":
