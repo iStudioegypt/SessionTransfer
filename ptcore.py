@@ -418,18 +418,18 @@ class ProToolsBridge:
             self.log(f"Rename '{st.old}' → '{st.new}'")
             self.engine.rename_target_track(st.old, st.new)
 
-        has_onto = any(v != NEW_TRACK for v in mapping.values())
         created_names: List[str] = []
         try:
-            # Pass 1 — "Match Tracks": updates existing target tracks only.
-            # (Pro Tools does NOT create unmatched tracks in this mode.)
-            if has_onto:
-                self.log("Pass 1: applying onto existing tracks…")
-                self._import_with_fallback(opts, self._match_enum(new_tracks=False))
-            # Pass 2 — "Import as New Track": creates the new tracks.
-            # Every source track comes in; the ones not wanted are deleted below.
-            if plan.keep_new_names:
-                self.log("Pass 2: adding new tracks: " + ", ".join(plan.keep_new_names))
+            # New tracks: create them EMPTY with the source name/type/format,
+            # so one "Match Tracks" import fills them like existing tracks —
+            # nothing is imported twice and nothing has to be deleted.
+            leftover = self._create_empty_tracks(plan.keep_new_names)
+            self.log("Applying track settings (Match Tracks)…")
+            self._import_with_fallback(opts, self._match_enum(new_tracks=False))
+            # Fallback only for track kinds that couldn't be created empty:
+            # import as new (all source tracks come in; extras are deleted below).
+            if leftover:
+                self.log("Fallback: importing as new: " + ", ".join(leftover))
                 self._import_with_fallback(opts, self._match_enum(new_tracks=True))
         finally:
             # find the brand-new tracks the import created
@@ -463,6 +463,37 @@ class ProToolsBridge:
         self.log(msg)
         self.target_tracks = self._read_tracks(with_plugins=True)
         return msg
+
+    _TT = {"AudioTrack": "TT_Audio", "Aux": "TT_Aux", "Vca": "TT_Vca",
+           "Master": "TT_Master", "Midi": "TT_Midi", "Instrument": "TT_Instrument",
+           "BasicFolder": "TT_BasicFolder", "RoutingFolder": "TT_RoutingFolder"}
+
+    def _create_empty_tracks(self, names: List[str]) -> List[str]:
+        """Create one empty target track per source track name.
+        Returns the names that could not be created this way."""
+        pt = self._pt()
+        src = {t.name: t for t in self.source_tracks}
+        leftover = []
+        for n in names:
+            t = src.get(n)
+            ttype = self._TT.get(t.kind) if t else None
+            if not ttype:
+                leftover.append(n)
+                continue
+            fmt = "TF_" + (t.fmt or "None")
+            body = {"number_of_tracks": 1, "track_name": n,
+                    "track_type": ttype, "track_format": fmt}
+            if ttype not in ("TT_Vca", "TT_BasicFolder"):
+                body["track_timebase"] = "TTB_Samples"
+            try:
+                self.engine.client.run_command(pt.CId_CreateNewTracks, body)
+                if n not in [x.name for x in self.engine.track_list()]:
+                    raise RuntimeError("created with a different name")
+                self.log(f"Created empty track '{n}' ({t.kind} · {t.fmt or '-'})")
+            except Exception as e:
+                self.log(f"   couldn't create '{n}' empty ({str(e)[:70]}) — will import it")
+                leftover.append(n)
+        return leftover
 
     def _match_enum(self, new_tracks: bool) -> str:
         """Look up the real enum value name in this PTSL build
