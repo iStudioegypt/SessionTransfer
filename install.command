@@ -10,14 +10,15 @@ echo "== Session Transfer installer =="
 
 # 1) Python 3 with Tk
 PY=""
-for c in /Library/Frameworks/Python.framework/Versions/Current/bin/python3 \
-         /Library/Frameworks/Python.framework/Versions/3.*/bin/python3 \
-         /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
-  if [ -x "$c" ] && "$c" -c "import sys, tkinter; sys.exit(sys.version_info < (3, 12))" >/dev/null 2>&1; then PY="$c"; break; fi
+# newest STABLE Python 3.12+ with Tk (skip alpha/beta builds like 3.16.0a2)
+CANDS=$(ls -d /Library/Frameworks/Python.framework/Versions/3.* 2>/dev/null | sort -t. -k2 -n -r | sed 's#$#/bin/python3#')
+for c in $CANDS /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+  if [ -x "$c" ] && "$c" -c "import sys, tkinter; v=sys.version_info; sys.exit(not (v >= (3, 12) and v.releaselevel == 'final'))" >/dev/null 2>&1; then PY="$c"; break; fi
 done
 if [ -z "$PY" ]; then
-  echo "❌ Python 3.12 or newer not found (the Pro Tools library needs it)."
-  echo "   Install the latest Python from https://www.python.org/downloads/macos/ then run this again."
+  echo "❌ No stable Python 3.12 or newer found (the Pro Tools library needs it)."
+  echo "   Install a STABLE Python (e.g. 3.14) from https://www.python.org/downloads/macos/"
+  echo "   — not a pre-release/alpha — then run this again."
   read -n 1 -s -r -p "Press any key to close…"; exit 1
 fi
 echo "Python: $PY"

@@ -364,12 +364,13 @@ def _ensure_ptsl():
         pass
     import subprocess, sys
     root = tk.Tk(); root.withdraw()
-    if sys.version_info < (3, 12):
+    if sys.version_info < (3, 12) or sys.version_info.releaselevel != "final":
         messagebox.showerror(
             "Session Transfer",
             f"This Mac runs the app with Python {sys.version.split()[0]}, "
-            "but the Pro Tools library needs Python 3.12 or newer.\n\n"
-            "1. Install the latest Python from python.org/downloads/macos\n"
+            "but the Pro Tools library needs a STABLE Python 3.12 or newer "
+            "(not an alpha/beta).\n\n"
+            "1. Install a stable Python (e.g. 3.14) from python.org/downloads/macos\n"
             "2. Run the Session Transfer installer command again.")
         sys.exit(1)
     messagebox.showinfo("Session Transfer",
