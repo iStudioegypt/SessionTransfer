@@ -374,11 +374,21 @@ def _ensure_ptsl():
         sys.exit(1)
     messagebox.showinfo("Session Transfer",
                         "Installing the Pro Tools library (one time)… press OK and wait.")
-    for extra in ([], ["--break-system-packages"]):
-        r = subprocess.run([sys.executable, "-m", "pip", "install", "--user", "--upgrade",
-                            "py-ptsl>=602", *extra], capture_output=True, text=True)
+    def pip(*args):
+        r = None
+        for extra in ([], ["--break-system-packages"]):
+            r = subprocess.run([sys.executable, "-m", "pip", "install", "--user", "--upgrade",
+                                *args, *extra], capture_output=True, text=True)
+            if r.returncode == 0:
+                break
+        return r
+    r = pip("--only-binary=grpcio", "py-ptsl>=602")
+    if r.returncode != 0:
+        # py-ptsl pins an exact grpcio with no prebuilt wheel for the newest
+        # Python: install a newer prebuilt grpcio, then py-ptsl without deps.
+        r = pip("--only-binary=grpcio", "grpcio>=1.76", "protobuf>=7,<8")
         if r.returncode == 0:
-            break
+            r = pip("--no-deps", "py-ptsl>=602")
     try:
         import importlib, site
         importlib.reload(site)

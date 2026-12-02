@@ -60,8 +60,11 @@ chmod +x "$DEST/launch.sh"
 # 3) first download (forces update) + library install
 rm -f "$DEST/.version" "$DEST/requirements.txt"
 echo "Downloading latest version from GitHub…"
-"$PY" -m pip install --user --upgrade "py-ptsl>=602" \
-  || "$PY" -m pip install --user --upgrade --break-system-packages "py-ptsl>=602"
+pipi() { "$PY" -m pip install --user --upgrade "$@" || "$PY" -m pip install --user --upgrade --break-system-packages "$@"; }
+# py-ptsl pins an exact grpcio that has no ready-made build for the newest
+# Python — then install a newer grpcio (prebuilt) and py-ptsl without deps.
+pipi --only-binary=grpcio "py-ptsl>=602" \
+  || { echo "Retrying with a newer grpcio…"; pipi --only-binary=grpcio "grpcio>=1.76" "protobuf>=7,<8" && pipi --no-deps "py-ptsl>=602"; }
 if ! "$PY" -c "import ptsl" 2>/dev/null; then
   echo "❌ Could not install the Pro Tools library (py-ptsl). See the messages above."
   read -n 1 -s -r -p "Press any key to close…"; exit 1
