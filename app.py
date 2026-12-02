@@ -355,5 +355,41 @@ class App(tk.Tk):
         self._run(work, lambda msg: (self.on_automatch(), messagebox.showinfo("Session Transfer", msg)))
 
 
+def _ensure_ptsl():
+    """Install the Pro Tools library on first run if it's missing."""
+    try:
+        import ptsl  # noqa: F401
+        return
+    except ImportError:
+        pass
+    import subprocess, sys
+    root = tk.Tk(); root.withdraw()
+    if sys.version_info < (3, 12):
+        messagebox.showerror(
+            "Session Transfer",
+            f"This Mac runs the app with Python {sys.version.split()[0]}, "
+            "but the Pro Tools library needs Python 3.12 or newer.\n\n"
+            "1. Install the latest Python from python.org/downloads/macos\n"
+            "2. Run the Session Transfer installer command again.")
+        sys.exit(1)
+    messagebox.showinfo("Session Transfer",
+                        "Installing the Pro Tools library (one time)… press OK and wait.")
+    for extra in ([], ["--break-system-packages"]):
+        r = subprocess.run([sys.executable, "-m", "pip", "install", "--user", "--upgrade",
+                            "py-ptsl>=602", *extra], capture_output=True, text=True)
+        if r.returncode == 0:
+            break
+    try:
+        import importlib, site
+        importlib.reload(site)
+        import ptsl  # noqa: F401
+    except ImportError:
+        messagebox.showerror("Session Transfer",
+                             "Could not install the Pro Tools library:\n\n" + (r.stderr or r.stdout)[-600:])
+        sys.exit(1)
+    root.destroy()
+
+
 if __name__ == "__main__":
+    _ensure_ptsl()
     App().mainloop()

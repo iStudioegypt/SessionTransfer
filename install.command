@@ -13,10 +13,11 @@ PY=""
 for c in /Library/Frameworks/Python.framework/Versions/Current/bin/python3 \
          /Library/Frameworks/Python.framework/Versions/3.*/bin/python3 \
          /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
-  if [ -x "$c" ] && "$c" -c "import tkinter" >/dev/null 2>&1; then PY="$c"; break; fi
+  if [ -x "$c" ] && "$c" -c "import sys, tkinter; sys.exit(sys.version_info < (3, 12))" >/dev/null 2>&1; then PY="$c"; break; fi
 done
 if [ -z "$PY" ]; then
-  echo "❌ Python 3 not found. Install it from https://www.python.org/downloads/macos/ then run this again."
+  echo "❌ Python 3.12 or newer not found (the Pro Tools library needs it)."
+  echo "   Install the latest Python from https://www.python.org/downloads/macos/ then run this again."
   read -n 1 -s -r -p "Press any key to close…"; exit 1
 fi
 echo "Python: $PY"
@@ -59,8 +60,13 @@ chmod +x "$DEST/launch.sh"
 # 3) first download (forces update) + library install
 rm -f "$DEST/.version" "$DEST/requirements.txt"
 echo "Downloading latest version from GitHub…"
-"$PY" -m pip install --user --upgrade "py-ptsl>=602" >/dev/null 2>&1 \
-  || "$PY" -m pip install --user --upgrade --break-system-packages "py-ptsl>=602" >/dev/null 2>&1
+"$PY" -m pip install --user --upgrade "py-ptsl>=602" \
+  || "$PY" -m pip install --user --upgrade --break-system-packages "py-ptsl>=602"
+if ! "$PY" -c "import ptsl" 2>/dev/null; then
+  echo "❌ Could not install the Pro Tools library (py-ptsl). See the messages above."
+  read -n 1 -s -r -p "Press any key to close…"; exit 1
+fi
+echo "Pro Tools library: OK"
 # run only the update part: launch with a dummy python that exits
 PY_REAL="$PY"
 sed 's#^exec .*#exit 0#' "$DEST/launch.sh" > "$DEST/.update_only.sh"
